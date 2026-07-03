@@ -1,13 +1,12 @@
 /**
  * 安装依赖：npm install systeminformation dockerode
  * 运行脚本：node memory_monitor.js
- * v20260615
- * 
- * 代码如果需要自动执行，需要forever进程守护
+ * v20260625
+ * * 代码如果需要自动执行，需要pm2进程守护
  * 全局安装:
- * npm install forever -g
+ * npm install pm2 -g
  * 定位到app.js所在文件夹后，开启进程守护
- * forever start memory_monitor.js
+ * pm2 start memory_monitor.js
  */
 
 
@@ -21,7 +20,7 @@ const { sendNotify, NOTIFY_CONFIG } = require('../sendNotify/sendNotify.js');
 
 // Configure logging
 const logFile = path.join(__dirname, 'memory_monitor.log');
-const maxLogSize = 20 * 1024 * 1024; // 20 MB
+const maxLogSize = 2 * 1024 * 1024; // 2 MB
 
 function logMessage(message) {
     const timestamp = new Date().toISOString();
@@ -106,37 +105,47 @@ async function stopContainer(containerId) {
         const container = docker.getContainer(containerId);
         await container.stop();
         logMessage(`已停止 Docker 容器 ID: ${containerId}`);
-        sendMSG(`已停止 Docker 容器 ID: ${containerId}`);
+        await sendMSG(`已停止 Docker 容器 ID: ${containerId}`);
     } catch (error) {
         logMessage(`停止 Docker 容器 ID ${containerId} 时出错: ${error.message}`);
-        sendMSG(`停止 Docker 容器 ID ${containerId} 时出错: ${error.message}`);
+        await sendMSG(`停止 Docker 容器 ID ${containerId} 时出错: ${error.message}`);
     }
 }
 
 async function monitorMemory() {
-    sendMSG('启用memory_monitor.js内存监控程序');
+    await sendMSG('启用memory_monitor.js内存监控程序');
     let interval = 300000; // 5 minutes
     while (true) {
         try {
             const memData = await si.mem();
             const memoryUsagePercent = ((memData.total - memData.available) / memData.total) * 100;
 
-            if (memoryUsagePercent > 80) {
-                logMessage(`[异常]当前内存使用率: ${memoryUsagePercent.toFixed(2)}%`);
-                sendMSG(`[异常]当前内存使用率: ${memoryUsagePercent.toFixed(2)}%`);
-            } else {
-                logMessage(`当前内存使用率: ${memoryUsagePercent.toFixed(2)}%`);
-            }
-
             const topProcesses = await getTopProcesses();
             const topContainers = await getTopDockerContainers();
 
-            logMessage("内存使用最多的前 3 个进程:");
-            topProcesses.forEach(proc => logMessage(`PID: ${proc.pid}, 名称: ${proc.name}, 内存: ${proc.mem.toFixed(2)}%`));
+            // 1. 组装 TOP3 进程字符串
+            const procStrings = topProcesses.map(proc => `${proc.name}(${proc.mem.toFixed(2)}%)`);
+            const procLogText = `TOP3进程:${procStrings.join('、')}`;
 
-            logMessage("内存使用最多的前 3 个 Docker 容器:");
-            topContainers.forEach(cont => logMessage(`ID: ${cont.id}, 名称: ${cont.name}, 内存: ${cont.mem === 'undefined' ? '未定义' : (cont.mem / (1024 * 1024)).toFixed(2)} MB, 内存使用率: ${cont.memPercent === 'undefined' ? '未定义' : cont.memPercent.toFixed(2)}%`));
+            // 2. 组装 TOP3 Docker 字符串
+            const contStrings = topContainers.map(cont => {
+                const memMB = cont.mem === 'undefined' ? '未定义' : `${(cont.mem / (1024 * 1024)).toFixed(2)} MB`;
+                const memPercent = cont.memPercent === 'undefined' ? '未定义' : `${cont.memPercent.toFixed(2)}%`;
+                return `${cont.name}(${memPercent} ${memMB})`;
+            });
+            const contLogText = `TOP3Docker:${contStrings.join('、')}`;
 
+            // 3. 拼接最终的单行日志内容
+            const prefix = memoryUsagePercent > 80 ? '[异常]' : '';
+            const finalLogMessage = `${prefix}MEM${memoryUsagePercent.toFixed(2)}% ${procLogText}  ${contLogText}`;
+
+            // 4. 一次性写入日志并根据情况发送通知
+            logMessage(finalLogMessage);
+            if (memoryUsagePercent > 80) {
+                await sendMSG(finalLogMessage);
+            }
+
+            // 触发内存过高保护机制
             if (memoryUsagePercent > 80) {
                 if (topContainers.length > 0 && topContainers[0].mem !== 'undefined') {
                     await stopContainer(topContainers[0].id);
@@ -158,65 +167,14 @@ async function monitorMemory() {
 monitorMemory();
 
 
-
 /**
  * 发送推送消息到ntfy服务
- * @param {string} topic - 消息的主题
- * @param {string} message - 要发送的消息内容
- * @param {string} title - 消息的大标题(默认不使用大标题)
- * @param {int} [priority=3] - 消息的优先级，可以是1-5的整数，分别是最小、小、默认、大、最大
- * @param {array} [tags] - 消息的标签,字符串数组。
- * @param {array} [attach] - 附件、图片URL。
- * @param {array} [click] - 消息被点击时跳转的url。
- * @param {string} [serverUrl='https://ntfy.sh'] - ntfy服务的URL,默认为官方服务器
  */
-/*async function sendNtfyMessage(topic, message, title = null,  priority = 3, tags = null, attach = null , click = null , serverUrl = 'https://ntfy.sh') {
-    try {
-      if(topic==null || message==null || priority >5 ||priority <1){
-        console.error("topic、message不能为空，priority的值只能取1、2、3、4、5!");
-      }
-  
-      // 构建请求的headers
-      const headers = new Headers({
-        'Content-Type': 'application/json',
-      });
-  
-      // 创建消息Object
-      const payload={topic,message,priority};
-      if(title)  payload.title = title;
-      if(tags) payload.tags = tags;
-      if(attach) payload.attach = attach;
-      if(click) payload.click = click;
-  
-      // 构建请求的body
-      const body = JSON.stringify(payload);
-      console.log('拟发出的消息body:', body);
-  
-      // 发送POST请求到ntfy服务
-      const response = await fetch(serverUrl, { method: 'POST', headers: headers, body: body });
-  
-      // 检查响应状态
-      if (!response.ok) {
-        throw new Error(`HTTP 错误! 状态: ${response.status}`);
-      }
-  
-      // 获取响应数据
-      const data = await response.json();
-      console.log('消息发送成功:\n', data);
-    } catch (error) {
-      console.error('消息发送失败:\n', error);
-    }
-  }
-  */
-
-  function sendMSG(text=""){
-    //sendNtfyMessage('hotine',text,'NAS异常报告',5,["nas","warning","skull_and_crossbones"]);
-    await sendNotify({
-        title:"🖥️内存监控",
-        message:text,
-        priority:3,
-        tags:["nas","warning","skull_and_crossbones"]
-    })
-  }
-  // 使用示例
-  //sendNtfyMessage('hotine','这是一条测试用的MSG', '测试信息',4,['loudspeaker','skull','hugging_face','hotine']);
+async function sendMSG(text=""){
+  await sendNotify({
+      title:"🖥️内存监控",
+      message:text,
+      priority:3,
+      tags:["nas","warning","skull_and_crossbones"]
+  })
+}

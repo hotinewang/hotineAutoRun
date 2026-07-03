@@ -2,7 +2,7 @@
  * 天天基金网指定基金查询，查询每个基金时间隔2秒，失败最多重试2次，每次间隔5秒
  * */
 //const axios = require('axios');
-const http = require('http');
+const http = require('https');
 
 //引入消息发送模块：
 const { sendNotify, NOTIFY_CONFIG } = require('../sendNotify/sendNotify.js');
@@ -120,7 +120,7 @@ function delay(ms) {
  * @returns {Promise<string>} 文件内容
  */
 function loadFundData(code) {
-    const url = `http://fund.eastmoney.com/pingzhongdata/${code}.js`;
+    const url = `https://fund.eastmoney.com/pingzhongdata/${code}.js`;
 
     return new Promise((resolve, reject) => {
         let retries = 0;
