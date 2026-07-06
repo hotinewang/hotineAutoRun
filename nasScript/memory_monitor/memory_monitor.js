@@ -1,6 +1,7 @@
 /**
  * 安装依赖：npm install systeminformation dockerode
  * 运行脚本：node memory_monitor.js
+ * v20260703 修改log时间错为本地时间
  * v20260625
  * * 代码如果需要自动执行，需要pm2进程守护
  * 全局安装:
@@ -23,7 +24,7 @@ const logFile = path.join(__dirname, 'memory_monitor.log');
 const maxLogSize = 2 * 1024 * 1024; // 2 MB
 
 function logMessage(message) {
-    const timestamp = new Date().toISOString();
+    const timestamp = new Date().toLocaleString('zh-CN');
     const logEntry = `${timestamp}: ${message}\n`;
 
     // Check log file size and rotate if necessary
