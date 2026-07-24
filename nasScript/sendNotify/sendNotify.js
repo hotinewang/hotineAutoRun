@@ -22,13 +22,13 @@ const NOTIFY_CONFIG = {
         enabled: true,
         server: 'https://ntfy.sh',
         topic: 'hotine',
-        defaultPriority: 2, // 默认：中
+        defaultPriority: 2, // 默认：中（可选值：1=低优先级 2=中等优先级 3=紧急）
     },
     gotify: {
         enabled: true,
         server: 'https://gotify.hotine.wang',
         token: 'Aw_fbAwyOvGJOt_',
-        defaultPriority: 2, // 默认：中
+        defaultPriority: 2, // 默认：中（可选值：1=低优先级 2=中等优先级 3=紧急）
     }
 };
 
@@ -118,7 +118,7 @@ async function sendNotify({ title, message, priority = 2, tags }) {
     // 限制输入必须在 1~3 之间
     const safePriority = Math.max(1, Math.min(3, parseInt(priority) || 2));
 
-    debugLog(`开始广播通知: [${title || '无标题'}], 统一等级: ${safePriority}`);
+    debugLog(`sendNotify.js开始广播通知: [${title || '无标题'}], 统一等级: ${safePriority}`);
 
     const activeProviders = Object.keys(PROVIDERS).filter(key => NOTIFY_CONFIG[key]?.enabled);
 
@@ -130,7 +130,7 @@ async function sendNotify({ title, message, priority = 2, tags }) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => {
         controller.abort();
-    }, NOTIFY_CONFIG.timeout || 10000);
+    }, NOTIFY_CONFIG.timeout || 20000);
 
     const tasks = activeProviders.map(async (key) => {
         try {

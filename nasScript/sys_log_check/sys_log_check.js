@@ -3,6 +3,7 @@
 /**
  * 系统日志检查脚本 - Node.js版本
  * 功能：获取系统日志，推送到AI分析异常，通过Gotify和ntfy发送告警
+ * 使用智谱清言BIG model
  */
 
 const { exec } = require('child_process');
@@ -34,9 +35,9 @@ const CONFIG = {
     // BigModel AI API配置
     ai: {
         url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
-        apiKey: '8a3571619e4545909f78130f74066d2a.QnIKVokYqoTxkMqW',
+        apiKey: '8a3571619exxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
         model: 'GLM-4.7-Flash',
-        timeout: 120000 // 60秒
+        timeout: 180000 // 180秒
     },
 
     // 日志配置

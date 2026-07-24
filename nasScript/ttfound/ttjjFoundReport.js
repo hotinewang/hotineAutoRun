@@ -229,11 +229,12 @@ function toNtfyMsg() {
         //reporttxt += `  - 近1月${item.syl_1m}%|近3月${item.syl_3m}%|近半年${item.syl_6m}%|近1年${item.syl_1y}%|成立来${item.syl_total}%\n`;
         reporttxt += `  - 近1月${item.syl_1m}%|3月${item.syl_3m}%|1年${item.syl_1y}%\n`;
         reporttxt += `  - 排名${item.rateInSimilarPersent}/100\n\n`;
+        //输出  基金代码:净值日期:净值
         console.log(`${item.fundCode}:${new Date(item.nowDate).getMonth() + 1}月${new Date(item.nowDate).getDate()}日:${item.nowNetWorthTrend}`)
 
     });
     //reporttxt += `*持仓收益根据当前净值与持仓当日净值计算而成，未考虑持仓成本（如手续费）。`;
-    if (true) { console.log(reporttxt) };
+    if (debugMode) { console.log(reporttxt) };
     return reporttxt;
 }
 
