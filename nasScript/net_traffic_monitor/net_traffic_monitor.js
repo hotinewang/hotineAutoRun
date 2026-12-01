@@ -2,30 +2,33 @@
  * 网络流量监控脚本 - 完整整合版
  * 使用node-schedule定时执行，需要pm2等程序进行保活
  * 功能：
- * 1. 每小时 01 分检查流量，超过阈值则发送报警（每小时触发）。
+ * 1. 每小时 01 分检查流量，发送屏幕刷新指令，超过阈值则发送报警（每小时触发）。
  * 2. 每天 23:59 发送当日流量汇总报告。
  * 3. 支持 Debug 模式，查看系统所有网口信息及详细执行流程。
  * 4. 月度统计从每月 28 日起算。
  * 在脚本根文件夹执行 npm install node-schedule 安装所需依赖
- * * v2026-06-15
+ * * v2026-12-01
  */
 
 const fs = require('fs');
 const path = require('path');
 const schedule = require('node-schedule');
 
-//引入消息发送模块：
+// 引入消息发送模块：
 const { sendNotify, NOTIFY_CONFIG } = require('../sendNotify/sendNotify.js');
 
 // --- 核心配置区域 (CONFIG) ---
 const CONFIG = {
-    debugMode: false,               // 调试模式：true 时输出详细过程并列出系统所有网口
-    netName: "ens18",              // 要监控的网口名称（如 eth0, ens18）
-    dailyLimitGB: 10,           // 每日流量阈值 (GB)，超过后每小时报警
-    //ntfyTopic: "hotine",           // ntfy.sh 的主题名
-    //ntfyServer: "https://ntfy.sh", // ntfy 服务器地址
-    logFileName: 'network_traffic.log' // 流量记录文件名
+    debugMode: false,                  // 调试模式：true 时输出详细过程并列出系统所有网口
+    netName: "ens18",                   // 要监控的网口名称（如 eth0, ens18）
+    dailyLimitGB: 10,                   // 每日流量阈值 (GB)，超过后每小时报警
+    monthlyQuotaGB: 1024,               // 月度总额度 1T（按 1024GB 算；若按 1000GB 算可改为 1000）
+    //ntfyTopic: "hotine",              // ntfy.sh 的主题名
+    //ntfyServer: "https://ntfy.sh",    // ntfy 服务器地址
+    logFileName: 'network_traffic.log'  // 流量记录文件名
 };
+//esp32小屏幕专用消息接收网址
+const NTFY_URL_DRAWCMD = 'https://ntfy.hotine.wang/htesp32';
 
 /**
  * 调试输出助手：根据 debugMode 决定是否在控制台打印
@@ -103,10 +106,10 @@ function calculateTrafficStats() {
     debugLog("正在分析日志并计算流量统计...");
     const logFile = getLogFilePath();
     let todayReceived = 0, todaySent = 0, monthlyReceived = 0, monthlySent = 0;
-    
+
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
-    
+
     if (!fs.existsSync(logFile)) {
         debugLog("日志文件尚未创建，跳过统计。");
         return { todayReceived: 0, todaySent: 0, monthlyReceived: 0, monthlySent: 0 };
@@ -131,7 +134,7 @@ function calculateTrafficStats() {
         targetDay.setUTCMonth(targetDay.getUTCMonth() - 1);
     }
     const targetDateStr = targetDay.toISOString().substring(0, 10);
-    
+
     const monthEntries = logArray.filter(line => line.startsWith(targetDateStr));
     if (monthEntries.length > 0) {
         const monthFirstData = monthEntries[0].split(' ').slice(2).map(Number);
@@ -143,39 +146,101 @@ function calculateTrafficStats() {
     return { todayReceived, todaySent, monthlyReceived, monthlySent };
 }
 
-/**
- * 调用 ntfy 发送通知
- */
-/*async function sendNtfyMessage(message, title, priority = 3, tags = []) {
-    debugLog(`正在发送 Ntfy 推送: ${title}...`);
-    try {
-        const payload = { 
-            topic: CONFIG.ntfyTopic, 
-            message, 
-            title, 
-            priority, 
-            tags 
-        };
-        const response = await fetch(CONFIG.ntfyServer, { 
-            method: 'POST', 
-            headers: { 'Content-Type': 'application/json' }, 
-            body: JSON.stringify(payload) 
-        });
-        
-        if (response.ok) {
-            debugLog("推送发送成功。");
-        } else {
-            console.error(`[E] 推送失败，HTTP 状态码: ${response.status}`);
-        }
-    } catch (error) {
-        console.error('[E] Ntfy 网络请求异常:', error.message);
-    }
-}
-*/
-
 // 单位转换助手
 function bytesToMB(bytes) { return Math.round(bytes / (1024 * 1024)); }
 function bytesToGB(bytes) { return (bytes / (1024 * 1024 * 1024)).toFixed(2); }
+function bytesToIntGB(bytes) {
+    const safeBytes = Math.max(0, Number(bytes) || 0);
+    return Math.round(safeBytes / (1024 * 1024 * 1024));
+}
+
+/**
+ * 格式化当前时间为北京时间 "MM-DD HH:mm"（不受宿主机美国时区影响）
+ */
+function formatBeijingTime(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+    }).formatToParts(date);
+
+    const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+    return `${map.month}-${map.day} ${map.hour}:${map.minute}`;
+}
+
+/**
+ * 生成每小时屏幕指令消息内容
+ */
+function buildHourlyDisplayMessage(stats) {
+    const beijingTime = formatBeijingTime(new Date());
+    const todayBytes = Math.max(0, Number(stats.todayReceived || 0) + Number(stats.todaySent || 0));
+    const monthlyBytes = Math.max(0, Number(stats.monthlyReceived || 0) + Number(stats.monthlySent || 0));
+
+    const todayIntGB = bytesToIntGB(todayBytes);
+    const monthIntGB = bytesToIntGB(monthlyBytes);
+    const quotaBytes = CONFIG.monthlyQuotaGB * 1024 * 1024 * 1024;
+    const monthPercent = Math.round((monthlyBytes / quotaBytes) * 100);
+
+    return [
+        "fillRect,0,0,128,128,0xA245",
+        "printText,4,6,3,0xEF11,NULL,false,NULL,BWG",
+        "printText,59,8,1,0xEF11,NULL,false,NULL,NET TRAFFIC",
+        `printText,59,19,1,0xEF11,NULL,false,NULL,${beijingTime}`,
+        "printText,4,42,1,0xEF11,NULL,false,NULL,Today:",
+        "printText,64,42,1,0xEF11,NULL,false,NULL,ThisMonth:",
+        "printText,3,72,1,0xEF11,NULL,false,NULL,TotalUsage:",
+        `printText,4,54,1,0xFFFF,NULL,false,NULL,${todayIntGB}G`,
+        `printText,64,54,1,0xFFFF,NULL,false,NULL,${monthIntGB}G`,
+        `printText,4,85,5,0xFFFF,NULL,false,NULL,${monthPercent}%`
+    ].join("\n");
+}
+
+/**
+ * 仅向 NTFY_URL_DRAWCMD 发送封装后的 drawcmd JSON（超时 10 秒）
+ */
+async function sendDrawcmdNotify(drawcmdText) {
+    if (!drawcmdText) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+
+    const payload = {
+        channel: 'all',
+        title: 'BWG',
+        maxItem: '1',
+        data_type: 'drawcmd',
+        data: drawcmdText
+    };
+
+    try {
+        const res = await fetch(NTFY_URL_DRAWCMD, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Authorization': 'Bearer tk_mkh7znahjadntstp7648qmsuolikc'
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        });
+
+        if (!res.ok) {
+            console.error(`[E] drawcmd 发送失败，HTTP 状态码: ${res.status}`);
+        } else {
+            debugLog('drawcmd 发送成功');
+        }
+    } catch (err) {
+        if (err.name === 'AbortError') {
+            console.error('[E] drawcmd 发送超时（10秒）');
+        } else {
+            console.error('[E] drawcmd 发送异常:', err.message);
+        }
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 /**
  * 主执行函数
@@ -183,7 +248,7 @@ function bytesToGB(bytes) { return (bytes / (1024 * 1024 * 1024)).toFixed(2); }
  */
 async function main(isEndOfDay = false) {
     debugLog(`--- [任务启动] 模式: ${isEndOfDay ? '日终汇总' : '常规检查'} ---`);
-    
+
     const trafficData = readNetworkStats();
     if (trafficData.length === 0) return;
 
@@ -202,37 +267,38 @@ async function main(isEndOfDay = false) {
     // 分支 1: 日终汇总报告 (23:59 发送)
     if (isEndOfDay) {
         console.log(`[I] ${new Date().toLocaleDateString()} 日终汇总任务执行中...`);
-        //await sendNtfyMessage(report, '🌙 每日流量终结报告', 3, ['calendar', 'BWG']);
         await sendNotify({
-            title:'BWG流量日终报告🌙',
-            message:report,
-            priority: 2 ,
+            title: 'BWG流量日终报告🌙',
+            message: report,
+            priority: 2,
             tags: ['calendar', 'BWG']
-        })
-    } 
+        });
+    }
     // 分支 2: 常规超量报警检查 (每小时运行)
     else {
+        const displayMsg = buildHourlyDisplayMessage(stats);
+        await sendDrawcmdNotify(displayMsg);
+
         if (todayTotalGB > CONFIG.dailyLimitGB) {
             debugLog(`警告触发：当前流量 ${todayTotalGB} GB > 阈值 ${CONFIG.dailyLimitGB} GB`);
             const alertMsg = `注意：今日流量已达 ${todayTotalGB} GB，已超过预设阈值！\n\n${report}`;
-            //await sendNtfyMessage(alertMsg, '⚠️ 流量超限提醒', 4, ['warning', 'loudspeaker']);
             await sendNotify({
-            title:'BWG流量警报🌙',
-            message:alertMsg,
-            priority: 3 ,
-            tags: ['warning', 'loudspeaker']
-        })
+                title: 'BWG流量警报🌙',
+                message: alertMsg,
+                priority: 3,
+                tags: ['warning', 'loudspeaker']
+            });
         } else {
             debugLog(`正常：当前流量 ${todayTotalGB} GB，未达阈值。`);
         }
     }
-    
+
     debugLog("--- [任务结束] ---");
 }
 
 // --- 定时任务配置 ---
 
-// 1. 每小时的 01 分：例行流量记录与超量报警
+// 1. 每小时的 01 分：例行流量记录、屏幕刷新与超量报警
 schedule.scheduleJob("1 * * * *", () => {
     main(false);
 });
@@ -248,7 +314,8 @@ console.log(`[I] 当前模式: ${CONFIG.debugMode ? 'DEBUG (输出详细信息)'
 console.log(`[I] 监控网口: ${CONFIG.netName} | 报警阈值: ${CONFIG.dailyLimitGB} GB`);
 
 // 如果是调试模式，启动时立即跑一遍，方便查看网口列表和连通性
-if (CONFIG.debugMode) {
+/*if (CONFIG.debugMode) {
     console.log("[D] 调试模式：正在执行首次即时扫描...");
     main(false);
-}
+}*/
+main(false);

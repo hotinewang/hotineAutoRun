@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>待办事项</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f4f7f6;
+            color: #333;
+            min-height: 100vh;
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 720px;
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
+            overflow: hidden;
+            border: 1px solid #eaeaea;
+        }
+
+        h1 {
+            background: #ffffff;
+            color: #1a1a1a;
+            padding: 24px 30px;
+            font-size: 24px;
+            font-weight: 700;
+            border-bottom: 1px solid #f0f0f0;
+            letter-spacing: -0.5px;
+        }
+
+        .todo-list {
+            padding: 20px 30px;
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+
+        .todo-card {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 16px 20px;
+            background: #fafbfc;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            transition: all 0.2s ease;
+            border: 1px solid #edf2f7;
+        }
+
+        .todo-card:hover {
+            background: #ffffff;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            border-color: #cbd5e1;
+        }
+
+        .todo-card.is-completed {
+            background: #f8fafc;
+            opacity: 0.75;
+        }
+
+        .todo-checkbox {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            accent-color: #3b82f6;
+            flex-shrink: 0;
+            border-radius: 4px;
+        }
+
+        .todo-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .todo-text {
+            font-size: 15px;
+            color: #1e293b;
+            line-height: 1.4;
+            word-break: break-all;
+        }
+
+        .todo-text.completed {
+            text-decoration: line-through;
+            color: #94a3b8;
+        }
+
+        .todo-date {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .todo-actions {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .action-btn {
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            background: #f1f5f9;
+            color: #475569;
+            font-size: 14px;
+        }
+
+        .action-btn:hover {
+            background: #e2e8f0;
+            color: #1e293b;
+        }
+
+        .action-btn.edit-btn:hover {
+            background: #eff6ff;
+            color: #3b82f6;
+        }
+
+        .add-section {
+            padding: 20px 30px;
+            background: #fafbfc;
+            border-top: 1px solid #f0f0f0;
+        }
+
+        .add-form {
+            display: flex;
+            gap: 12px;
+        }
+
+        .add-input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 15px;
+            background: #ffffff;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+
+        .add-input:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        .add-btn {
+            padding: 0 24px;
+            background: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .add-btn:hover {
+            background: #2563eb;
+        }
+
+        /* 模态框优化 */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(15, 23, 42, 0.4);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.25s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 440px;
+            padding: 24px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            transform: scale(0.95);
+            transition: all 0.25s ease;
+        }
+
+        .modal-overlay.active .modal {
+            transform: scale(1);
+        }
+
+        .modal-header {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: #1e293b;
+        }
+
+        .modal-body {
+            margin-bottom: 20px;
+        }
+
+        .modal-input {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 15px;
+            outline: none;
+            resize: vertical;
+            min-height: 90px;
+            font-family: inherit;
+        }
+
+        .modal-input:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        .modal-footer {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+        }
+
+        .modal-btn {
+            padding: 10px 18px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .modal-btn.cancel {
+            background: #f1f5f9;
+            color: #475569;
+        }
+
+        .modal-btn.cancel:hover {
+            background: #e2e8f0;
+        }
+
+        .modal-btn.delete {
+            background: #ffeeef;
+            color: #ef4444;
+            margin-right: auto;
+        }
+
+        .modal-btn.delete:hover {
+            background: #fee2e2;
+        }
+
+        .modal-btn.save {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .modal-btn.save:hover {
+            background: #2563eb;
+        }
+
+        .loading,
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .empty-state-icon {
+            font-size: 36px;
+            margin-bottom: 10px;
+        }
+
+        .error-message {
+            color: #ef4444;
+            padding: 12px 16px;
+            background: #fef2f2;
+            border-radius: 8px;
+            margin: 0 30px 15px 30px;
+            font-size: 14px;
+            display: none;
+            border: 1px solid #fee2e2;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>待办事项</h1>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="todo-list" id="todoList">
+            <div class="loading">加载中...</div>
+        </div>
+
+        <div class="add-section">
+            <div class="add-form">
+                <input type="text" class="add-input" id="newTodo" placeholder="添加新待办事项..." autocomplete="off">
+                <button class="add-btn" onclick="addTodo()">添加</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 编辑模态框 -->
+    <div class="modal-overlay" id="editModal">
+        <div class="modal">
+            <div class="modal-header">编辑待办事项</div>
+            <div class="modal-body">
+                <textarea class="modal-input" id="editContent" placeholder="输入待办内容..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="modal-btn delete" onclick="deleteTodo()">删除</button>
+                <button class="modal-btn cancel" onclick="closeEditModal()">取消</button>
+                <button class="modal-btn save" onclick="saveEdit()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let todos = []; // 内存中保存全量数据
+        let currentEditId = null;
+
+        document.addEventListener('DOMContentLoaded', function () {
+            loadTodos();
+
+            document.getElementById('newTodo').addEventListener('keypress', function (e) {
+                if (e.key === 'Enter') {
+                    addTodo();
+                }
+            });
+        });
+
+        async function loadTodos() {
+            try {
+                const response = await fetch('/api/todos');
+                if (!response.ok) throw new Error('加载失败');
+                todos = await response.json();
+                renderTodos();
+            } catch (error) {
+                showError('加载待办事项失败: ' + error.message);
+            }
+        }
+
+        // 核心同步函数：将内存中的全部 todos 发给服务器进行全量覆盖保存
+        async function syncTodos() {
+            try {
+                const response = await fetch('/api/todos/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(todos)
+                });
+                if (!response.ok) throw new Error('同步失败');
+                await loadTodos(); // 重新加载以保持最新
+            } catch (error) {
+                showError('同步失败: ' + error.message);
+                loadTodos(); // 失败回滚
+            }
+        }
+
+        // 渲染页面：分为「待办组」和「已办组」进行组合展示
+        function renderTodos() {
+            const listElement = document.getElementById('todoList');
+
+            if (todos.length === 0) {
+                listElement.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📝</div>
+                        <div>暂无待办事项</div>
+                    </div>
+                `;
+                return;
+            }
+
+            // 1. 分组
+            let pendingList = todos.filter(t => !t.done);
+            let completedList = todos.filter(t => t.done);
+
+            // 2. 待办组：按序号(priority)升序排序
+            pendingList.sort((a, b) => {
+                const pA = a.priority !== undefined ? a.priority : 0;
+                const pB = b.priority !== undefined ? b.priority : 0;
+                return pA - pB;
+            });
+
+            // 3. 已办组：按完成时间降序排序
+            completedList.sort((a, b) => {
+                const timeA = a.completedAt || a.createdAt || 0;
+                const timeB = b.completedAt || b.createdAt || 0;
+                return timeB - timeA;
+            });
+
+            // 4. 合并展示（待办在上，已办在下）
+            const displayList = [...pendingList, ...completedList];
+
+            listElement.innerHTML = displayList.map((todo) => {
+                const doneClass = todo.done ? 'completed' : '';
+                const cardClass = todo.done ? 'todo-card is-completed' : 'todo-card';
+                const dateStr = new Date(todo.createdAt).toLocaleString('zh-CN', {
+                    month: 'numeric',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+
+                // 只有未完成的（待办组）才显示上移/下移箭头
+                const actionsHtml = todo.done ? `
+                    <div class="todo-actions">
+                        <button class="action-btn edit-btn" onclick="openEditModal(${todo.id})" title="编辑">✏️</button>
+                    </div>
+                ` : `
+                    <div class="todo-actions">
+                        <button class="action-btn" onclick="moveUp(${todo.id})" title="上移">⬆️</button>
+                        <button class="action-btn" onclick="moveDown(${todo.id})" title="下移">⬇️</button>
+                        <button class="action-btn edit-btn" onclick="openEditModal(${todo.id})" title="编辑">✏️</button>
+                    </div>
+                `;
+
+                return `
+                    <div class="${cardClass}">
+                        <input type="checkbox" class="todo-checkbox" 
+                            ${todo.done ? 'checked' : ''} 
+                            onchange="toggleTodo(${todo.id})">
+                        <div class="todo-content">
+                            <span class="todo-text ${doneClass}">${escapeHtml(todo.content)}</span>
+                            <span class="todo-date">${dateStr}</span>
+                        </div>
+                        ${actionsHtml}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 添加新待办
+        async function addTodo() {
+            const input = document.getElementById('newTodo');
+            const content = input.value.trim();
+
+            if (!content) {
+                showError('请输入待办内容');
+                return;
+            }
+
+            // 新增项排在待办最前面：赋予比当前最小 priority 更小的序号
+            let pendingList = todos.filter(t => !t.done);
+            let minPriority = 0;
+            if (pendingList.length > 0) {
+                minPriority = Math.min(...pendingList.map(t => t.priority !== undefined ? t.priority : 0)) - 1;
+            }
+
+            const newTodo = {
+                id: Date.now(),
+                content: content,
+                createdAt: Date.now(),
+                done: false,
+                priority: minPriority
+            };
+
+            todos.push(newTodo);
+            normalizePendingPriorities(); // 规范化所有待办序号
+            input.value = '';
+            await syncTodos();
+        }
+
+        // 状态切换（待办 ⇄ 已办）
+        async function toggleTodo(id) {
+            const todo = todos.find(t => t.id === id);
+            if (todo) {
+                todo.done = !todo.done;
+                if (todo.done) {
+                    // 变成已办：记录完成时间，清除 priority
+                    todo.completedAt = Date.now();
+                    delete todo.priority;
+                } else {
+                    // 变成已办转待办：清除完成时间，插到待办最前面
+                    delete todo.completedAt;
+                    let pendingList = todos.filter(t => !t.done);
+                    let minPriority = 0;
+                    if (pendingList.length > 0) {
+                        minPriority = Math.min(...pendingList.map(t => t.priority !== undefined ? t.priority : 0)) - 1;
+                    }
+                    todo.priority = minPriority;
+                }
+                normalizePendingPriorities();
+                await syncTodos();
+            }
+        }
+
+        // 上移
+        async function moveUp(id) {
+            let pendingList = todos.filter(t => !t.done);
+            pendingList.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+            
+            const index = pendingList.findIndex(t => t.id === id);
+            if (index > 0) {
+                // 物理位置互换
+                [pendingList[index], pendingList[index - 1]] = [pendingList[index - 1], pendingList[index]];
+                
+                // 写回全局 todos 数组并重新对齐序号
+                updatePendingOrderInTodos(pendingList);
+                await syncTodos();
+            }
+        }
+
+        // 下移
+        async function moveDown(id) {
+            let pendingList = todos.filter(t => !t.done);
+            pendingList.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+            
+            const index = pendingList.findIndex(t => t.id === id);
+            if (index !== -1 && index < pendingList.length - 1) {
+                // 物理位置互换
+                [pendingList[index], pendingList[index + 1]] = [pendingList[index + 1], pendingList[index]];
+                
+                // 写回全局 todos 数组并重新对齐序号
+                updatePendingOrderInTodos(pendingList);
+                await syncTodos();
+            }
+        }
+
+        // 辅助：将排好序的待办组重新赋予 0, 1, 2... 的整洁序号并更新回全局数组
+        function updatePendingOrderInTodos(sortedPendingList) {
+            sortedPendingList.forEach((item, idx) => {
+                item.priority = idx;
+            });
+            // 重新组合全局数组
+            let completedList = todos.filter(t => t.done);
+            todos = [...sortedPendingList, ...completedList];
+        }
+
+        // 辅助：对所有待办项的 priority 进行顺序对齐整理
+        function normalizePendingPriorities() {
+            let pendingList = todos.filter(t => !t.done);
+            pendingList.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+            pendingList.forEach((item, idx) => {
+                item.priority = idx;
+            });
+        }
+
+        function openEditModal(id) {
+            const todo = todos.find(t => t.id === id);
+            if (todo) {
+                currentEditId = id;
+                document.getElementById('editContent').value = todo.content;
+                document.getElementById('editModal').classList.add('active');
+            }
+        }
+
+        function closeEditModal() {
+            document.getElementById('editModal').classList.remove('active');
+            currentEditId = null;
+        }
+
+        async function saveEdit() {
+            const content = document.getElementById('editContent').value.trim();
+            if (!content) {
+                showError('内容不能为空');
+                return;
+            }
+
+            const todo = todos.find(t => t.id === currentEditId);
+            if (todo) {
+                todo.content = content;
+                closeEditModal();
+                await syncTodos();
+            }
+        }
+
+        async function deleteTodo() {
+            if (currentEditId && confirm('确定要删除这条待办事项吗？')) {
+                todos = todos.filter(t => t.id !== currentEditId);
+                normalizePendingPriorities();
+                closeEditModal();
+                await syncTodos();
+            }
+        }
+
+        function showError(message) {
+            const errorElement = document.getElementById('errorMessage');
+            errorElement.textContent = message;
+            errorElement.style.display = 'block';
+            setTimeout(() => {
+                errorElement.style.display = 'none';
+            }, 5000);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        document.getElementById('editModal').addEventListener('click', function (e) {
+            if (e.target === this) {
+                closeEditModal();
+            }
+        });
+    </script>
+</body>
+
+</html>
