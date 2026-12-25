@@ -8,9 +8,12 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "dependencies": {
-    "dockerode": "^5.0.0"
+  "engines": {
+    "node": ">=18"
   },
-  "devDependencies": {},
+  "dependencies": {
+    "dockerode": "^5.0.1",
+    "express": "^4.19.2"
+  },
   "description": ""
 }

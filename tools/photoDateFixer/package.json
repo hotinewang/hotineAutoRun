@@ -1,0 +1,13 @@
+{
+  "name": "photo-date-fixer",
+  "version": "1.0.0",
+  "description": "Photo date fixer: scan folder images, parse filename / file-attr / EXIF dates, rename by adopted date and fix EXIF time",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "exiftool-vendored": "^39.6.0",
+    "express": "^4.22.3"
+  }
+}

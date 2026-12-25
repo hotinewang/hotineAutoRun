@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图片日期修复工具</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --line: #e3e6ea; --text: #24292f;
+  --muted: #7a828a; --primary: #2f6fed; --danger: #d9534f;
+  --adopt: #e6f7e9;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+header { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line); padding: 10px 16px; }
+h1 { font-size: 18px; margin: 0 0 10px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#dirPath { flex: 1 1 360px; min-width: 260px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+button:hover { border-color: var(--primary); color: var(--primary); }
+button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.chk { display: flex; gap: 4px; align-items: center; color: var(--muted); user-select: none; }
+#writerHint { color: var(--muted); font-size: 12px; }
+.msg { margin-top: 8px; font-size: 13px; color: var(--muted); white-space: pre-wrap; max-height: 200px; overflow: auto; }
+.msg.err { color: var(--danger); }
+main { padding: 12px 16px 40px; }
+table { width: 100%; border-collapse: collapse; background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: middle; font-size: 13px; }
+th { background: #fafbfc; color: var(--muted); font-weight: 600; }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable:hover { color: var(--primary); }
+td.date { font-family: Consolas, monospace; white-space: nowrap; }
+.line { display: inline-block; padding: 1px 6px; border-radius: 4px; cursor: pointer; }
+.line:hover { background: #eef4ff; }
+.line.adopted { background: var(--adopt); outline: 2px solid #58c06d; outline-offset: -1px; }
+.plain { color: var(--muted); }
+a { color: var(--primary); text-decoration: none; word-break: break-all; }
+a:hover { text-decoration: underline; }
+.small { color: var(--muted); font-size: 11px; }
+input[type="datetime-local"] {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-family: Consolas, monospace;
+}
+/* 自定义日期被采纳后，即使输入框失去焦点也保持绿色 */
+input[type="datetime-local"].adopted {
+  background: var(--adopt);
+  outline: 2px solid #58c06d;
+  outline-offset: -1px;
+}
+input[type="checkbox"] { transform: scale(1.15); cursor: pointer; }
+.empty { text-align: center; color: var(--muted); padding: 60px 0; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.modal.hidden { display: none; }
+.modal-box { background: #fff; border-radius: 8px; padding: 16px; width: min(760px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; }
+.modal-box pre { margin: 0; overflow: auto; background: #f6f7f9; padding: 10px; font-size: 12px; flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📷 图片日期修复工具</h1>
+  <div class="toolbar">
+    <input id="dirPath" type="text" placeholder="输入本机图片文件夹地址，例如 D:\Photos" spellcheck="false" />
+    <label class="chk"><input id="recursive" type="checkbox" checked />遍历子文件夹</label>
+    <button id="scanBtn" class="primary">扫描</button>
+    <button id="processBtn" class="danger">处理已选择的文件</button>
+    <button id="logBtn">查看日志</button>
+    <span id="writerHint"></span>
+  </div>
+  <div class="toolbar" style="margin-top:6px">
+    <button id="allBtn">全选</button>
+    <button id="noneBtn">取消全选</button>
+    <button id="invertBtn">反选</button>
+    <button id="selFilenameBtn">全选按文件名日期修改项</button>
+    <button id="selExifBtn">全选按EXIF时间修改项</button>
+    <button id="selCustomBtn">全选自定义时间项</button>
+  </div>
+  <div id="msg" class="msg"></div>
+</header>
+<main>
+  <table id="tbl" style="display:none">
+    <thead><tr>
+      <th style="width:36px"><input type="checkbox" id="headChk" title="全选/取消全选" /></th>
+      <th id="thName" class="sortable" style="width:28%;min-width:240px" title="点击按文件名排序">文件名</th>
+      <th id="thExif" class="sortable" title="点击排序（原时缺失时显示创建时间）">EXIF日期</th>
+      <th id="thFilenameDate" class="sortable" title="点击按文件名日期排序">文件名日期</th>
+      <th id="thFileAttr" class="sortable" title="点击按文件属性日期排序">文件属性日期</th>
+      <th id="thCustom" class="sortable" title="点击按自定义时间排序">自定义日期</th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <div id="empty" class="empty">输入文件夹地址后点击「扫描」开始。绿色边框为当前选中时间（初始为系统建议值），点击其他时间字段可切换选中。</div>
+</main>
+<div id="logModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 style="margin:0">重命名日志 (程序目录 log/rename.log)</h3>
+    <pre id="logContent"></pre>
+    <div style="text-align:right"><button id="closeLogBtn">关闭</button></div>
+  </div>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let items = [];
+let sortKey = 'name';
+let sortDir = 1; // 1=升序, -1=降序
+const SORT_KEYS = { name: 'thName', exif: 'thExif', filenameDate: 'thFilenameDate', fileAttrDate: 'thFileAttr', custom: 'thCustom' };
+function sortValue(it) {
+  switch (sortKey) {
+    case 'name': return it.name;
+    case 'exif': return it.exifDateTimeOriginal || it.exifCreateDate;
+    case 'filenameDate': return it.filenameDate;
+    case 'fileAttrDate': return it.fileAttrDate;
+    case 'custom': return it.userDate;
+    default: return null;
+  }
+}
+function cmpItems(a, b) {
+  const va = sortValue(a), vb = sortValue(b);
+  if (va == null && vb == null) return 0;
+  if (va == null) return 1; // 缺失时间恒排在末尾
+  if (vb == null) return -1;
+  const c = sortKey === 'name'
+    ? String(va).localeCompare(String(vb), undefined, { numeric: true })
+    : new Date(va).getTime() - new Date(vb).getTime();
+  return c * sortDir;
+}
+function updateSortIndicators() {
+  for (const [key, id] of Object.entries(SORT_KEYS)) {
+    const el = $(id);
+    if (!el.getAttribute('data-label')) el.setAttribute('data-label', el.textContent);
+    el.textContent = el.getAttribute('data-label') + (sortKey === key ? (sortDir === 1 ? ' ▲' : ' ▼') : '');
+  }
+}
+function selectByType(kind) {
+  const match = (t) => kind === 'filename' ? t === 'filename'
+    : kind === 'exif' ? (t === 'exif_datetime_original' || t === 'exif_create_date')
+      : t === 'custom';
+  let n = 0;
+  items.forEach(it => { it.checked = match(it.adoptedType); if (it.checked) n++; });
+  render();
+  const label = kind === 'filename' ? '文件名日期' : kind === 'exif' ? 'EXIF时间' : '自定义时间';
+  showMsg('已勾选 ' + n + ' 个以' + label + '修改的文件' + (n === 0 ? '（当前没有该类型文件）' : ''));
+}
+
+function showMsg(text, isErr) {
+  const el = $('msg');
+  el.textContent = text || '';
+  el.classList.toggle('err', !!isErr);
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+// 年份固定四位: getFullYear() 对 0002 年只会返回 2, 需补零成 0002
+function padYear(n) { return String(n).padStart(4, '0'); }
+function fmtDateTime(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d)) return '-';
+  return padYear(d.getFullYear()) + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+/**
+ * 解析自定义日期输入值 (datetime-local 的 value, 形如 YYYY-MM-DDTHH:mm[:ss])
+ * 年份必须是四位数字且年月日时分秒真实存在, 否则返回 ok:false
+ * 注意: 不能用 new Date(y, mo-1, d) 构造, 0-99 的年份会被当成 1900+y
+ */
+function parseCustomValue(value) {
+  if (!value) return { ok: false, msg: '自定义日期不完整' };
+  const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return { ok: false, msg: '自定义日期格式无效(需形如 0002-01-01 00:00:00, 年份四位)' };
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const h = Number(m[4]), mi = Number(m[5]), s = Number(m[6] || 0);
+  if (y < 1 || y > 9999) return { ok: false, msg: '自定义日期无效(年份范围 0001-9999)' };
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) {
+    return { ok: false, msg: '自定义日期无效(时间超出范围)' };
+  }
+  const dt = new Date(2000, 0, 1, 0, 0, 0, 0);
+  dt.setFullYear(y, mo - 1, d);
+  dt.setHours(h, mi, s, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d ||
+      dt.getHours() !== h || dt.getMinutes() !== mi || dt.getSeconds() !== s) {
+    return { ok: false, msg: '自定义日期无效(该日期不存在)' };
+  }
+  return { ok: true, date: dt };
+}
+function fmtSize(n) {
+  if (n == null) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(2) + ' MB';
+}
+function isoToInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return padYear(d.getFullYear()) + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+async function post(url, body) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
+  return resp.json();
+}
+async function loadStatus() {
+  try {
+    const data = await fetch('/api/status').then(r => r.json());
+    const w = data.writer || {};
+    $('writerHint').textContent = w.found
+      ? 'EXIF读写: exiftool ' + (w.version || '')
+      : 'EXIF读写: exiftool不可用';
+  } catch (e) { /* ignore */ }
+}
+async function scan(silent) {
+  const dir = $('dirPath').value.trim();
+  if (!dir) { showMsg('请输入文件夹地址', true); return; }
+  $('scanBtn').disabled = true;
+  if (!silent) showMsg('扫描中…');
+  try {
+    const data = await post('/api/scan', { dir: dir, recursive: $('recursive').checked });
+    if (!data.ok) { showMsg('扫描失败: ' + data.error, true); return; }
+    items = data.items.map(it => Object.assign({}, it, { checked: false, adoptedType: it.suggestedType }));
+    render();
+    showMsg('扫描完成: 共 ' + data.total + ' 个图片文件\n根目录: ' + data.root);
+  } catch (e) {
+    showMsg('扫描失败: ' + e.message, true);
+  } finally {
+    $('scanBtn').disabled = false;
+  }
+}
+function markLine(el, it, field) {
+  el.dataset.field = field; // 供 syncRowAdopted 按字段同步高亮
+  el.classList.toggle('adopted', it.adoptedType === field);
+}
+/**
+ * 同步整行“拟采纳时间”高亮: 只有 it.adoptedType 对应的那一格高亮
+ * 不重建 DOM (render 会销毁自定义输入框), 因此单独抽出来在行内做局部更新
+ */
+function syncRowAdopted(tr, it) {
+  if (!tr) return;
+  tr.querySelectorAll('.line').forEach(el => {
+    el.classList.toggle('adopted', el.dataset.field === it.adoptedType);
+  });
+  const inp = tr.querySelector('input.custom-date');
+  if (inp) inp.classList.toggle('adopted', it.adoptedType === 'custom');
+}
+function dateCell(it, field, iso, label) {
+  const td = document.createElement('td');
+  td.className = 'date';
+  if (iso) {
+    const s = document.createElement('span');
+    s.className = 'line';
+    s.textContent = fmtDateTime(iso);
+    s.title = '点击采纳' + label + '日期';
+    s.onclick = () => { it.adoptedType = field; render(); };
+    markLine(s, it, field);
+    td.appendChild(s);
+  } else {
+    const p = document.createElement('span');
+    p.className = 'plain';
+    p.textContent = '-';
+    td.appendChild(p);
+  }
+  return td;
+}
+function exifCell(it) {
+  // 只显示一个 EXIF 时间：优先原时(DateTimeOriginal)，原时缺失时回退显示创建时间(CreateDate)
+  const field = it.exifDateTimeOriginal ? 'exif_datetime_original'
+    : (it.exifCreateDate ? 'exif_create_date' : null);
+  const iso = it.exifDateTimeOriginal || it.exifCreateDate;
+  const td = document.createElement('td');
+  td.className = 'date';
+  if (field) {
+    const s = document.createElement('span');
+    s.className = 'line';
+    s.textContent = fmtDateTime(iso);
+    s.title = '点击采纳EXIF日期';
+    s.onclick = () => { it.adoptedType = field; render(); };
+    markLine(s, it, field);
+    td.appendChild(s);
+  } else {
+    const p = document.createElement('span');
+    p.className = 'plain';
+    p.textContent = '-';
+    td.appendChild(p);
+  }
+  return td;
+}
+function customCell(it) {
+  const td = document.createElement('td');
+  const inp = document.createElement('input');
+  inp.type = 'datetime-local';
+  inp.step = '1';
+  inp.className = 'custom-date';
+
+  // datetime-local 不支持 maxlength；用 min/max 限定为四位年份范围。
+  inp.min = '0001-01-01T00:00:00';
+  inp.max = '9999-12-31T23:59:59';
+  inp.value = isoToInput(it.userDate);
+
+  // 绿色状态由“是否采纳自定义时间”决定，而不是由焦点决定。
+  inp.classList.toggle('adopted', it.adoptedType === 'custom');
+
+  // 取消采纳自定义时间: 清空自定义值, 若当前采纳的是自定义时间则退回系统建议时间, 并同步整行高亮
+  const dropCustom = () => {
+    it.userDate = null;
+    if (it.adoptedType === 'custom') it.adoptedType = it.suggestedType || 'none';
+    syncRowAdopted(inp.closest('tr'), it);
+  };
+
+  inp.onfocus = () => {
+    // 已有有效的自定义时间时, 点击(聚焦)输入框即把它切换为拟采纳时间
+    if (it.adoptedType === 'custom') return;
+    const res = parseCustomValue(inp.value);
+    if (!res.ok) return;
+    it.userDate = res.date.toISOString();
+    it.adoptedType = 'custom';
+    syncRowAdopted(inp.closest('tr'), it);
+  };
+
+  inp.onchange = () => {
+    // 浏览器判定输入不完整(如只填了年份/月份)时 value 为空但 badInput 为 true,
+    // 这种情况必须按"无效"处理, 不能当作"清空自定义时间"
+    if (inp.validity && inp.validity.badInput) {
+      dropCustom();
+      showMsg('自定义日期不完整，已取消采纳自定义时间: ' + it.name, true);
+      return;
+    }
+
+    const value = inp.value;
+    if (!value) {
+      const wasCustom = it.adoptedType === 'custom';
+      dropCustom();
+      showMsg('自定义时间已清空' + (wasCustom ? '，拟采纳时间已退回系统建议' : ''));
+      return;
+    }
+
+    const res = parseCustomValue(value);
+    if (!res.ok) {
+      dropCustom();
+      showMsg(res.msg + '，已取消采纳自定义时间: ' + it.name, true);
+      return;
+    }
+
+    it.userDate = res.date.toISOString();
+    it.adoptedType = 'custom';
+    syncRowAdopted(inp.closest('tr'), it);
+    showMsg('已采纳自定义时间: ' + fmtDateTime(it.userDate));
+
+    // 这里不能调用 render()：它会清空 tbody 并销毁当前输入框，
+    // 导致原生日期控件失焦、编辑中断或内容被清空；因此只做行内高亮同步。
+  };
+
+  inp.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      inp.blur();
+    }
+  };
+
+  td.appendChild(inp);
+  return td;
+}
+function render() {
+  const tbody = $('tbody');
+  tbody.innerHTML = '';
+  $('tbl').style.display = items.length ? '' : 'none';
+  $('empty').style.display = items.length ? 'none' : '';
+  updateSortIndicators();
+  $('headChk').checked = items.length > 0 && items.every(it => it.checked);
+  const list = items.slice().sort(cmpItems);
+  for (const it of list) {
+    const tr = document.createElement('tr');
+    const td0 = document.createElement('td');
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.checked = !!it.checked;
+    chk.onchange = () => {
+      it.checked = chk.checked;
+      $('headChk').checked = items.length > 0 && items.every(x => x.checked);
+    };
+    td0.appendChild(chk);
+    tr.appendChild(td0);
+    const td1 = document.createElement('td');
+    const a = document.createElement('a');
+    a.href = '/api/image/' + it.id;
+    a.target = '_blank';
+    a.textContent = it.name;
+    const sub = document.createElement('div');
+    sub.className = 'small';
+    sub.textContent = fmtSize(it.size);
+    td1.appendChild(a);
+    td1.appendChild(sub);
+    tr.appendChild(td1);
+    tr.appendChild(exifCell(it));
+    tr.appendChild(dateCell(it, 'filename', it.filenameDate, '文件名'));
+    tr.appendChild(dateCell(it, 'file_attr', it.fileAttrDate, '文件属性'));
+    const td5 = document.createElement('td');
+    td5.appendChild(customCell(it));
+    tr.appendChild(td5);
+    tbody.appendChild(tr);
+  }
+}
+async function processSelected() {
+  const selected = items.filter(it => it.checked);
+  if (!selected.length) { showMsg('请先勾选要处理的文件', true); return; }
+  const byId = {};
+  items.forEach(it => { byId[it.id] = it; });
+  const payload = [];
+  for (const it of selected) {
+    if (!it.adoptedType || it.adoptedType === 'none') {
+      showMsg('文件没有可用时间: ' + it.name, true); return;
+    }
+    if (it.adoptedType === 'custom' && !it.userDate) {
+      showMsg('请先填写自定义时间: ' + it.name, true); return;
+    }
+    payload.push({ id: it.id, type: it.adoptedType, userDate: it.userDate || undefined });
+  }
+  $('processBtn').disabled = true;
+  showMsg('处理中… 共 ' + payload.length + ' 个文件');
+  try {
+    const data = await post('/api/process', { items: payload });
+    if (!data.ok) { showMsg('处理失败: ' + data.error, true); return; }
+    // 只刷新成功项: 失败项保留用户的勾选与采纳选择, 便于修正后重试
+    const okIds = new Set(data.results.filter(r => r.ok).map(r => r.id));
+    (data.items || []).forEach(nu => {
+      const old = byId[nu.id];
+      if (old && okIds.has(nu.id)) {
+        Object.assign(old, nu, { checked: false });
+        old.adoptedType = nu.suggestedType;
+      }
+    });
+    render();
+    const okCount = data.results.filter(r => r.ok).length;
+    const lines = data.results.map(r => {
+      let line = (r.ok ? '✓ ' : '✗ ') + r.name;
+      if (r.newName && r.newName !== r.name) line += '  →  ' + r.newName;
+      if (r.exifWriter) line += '   [EXIF: ' + r.exifWriter + ']';
+      if (r.exifSkipped) line += '   [EXIF: 保持不变]';
+      if (r.error) line += '   ⚠ ' + r.error;
+      return line;
+    });
+    showMsg('处理完成: 共 ' + data.results.length + ' 个, 成功 ' + okCount +
+      ', 失败 ' + (data.results.length - okCount) + '\n' + lines.join('\n'));
+  } catch (e) {
+    showMsg('处理失败: ' + e.message, true);
+  } finally {
+    $('processBtn').disabled = false;
+  }
+}
+async function viewLog() {
+  try {
+    const data = await fetch('/api/log').then(r => r.json());
+    $('logContent').textContent = data.content || '(日志为空)';
+    $('logModal').classList.remove('hidden');
+  } catch (e) { showMsg('读取日志失败: ' + e.message, true); }
+}
+$('scanBtn').onclick = () => scan(false);
+$('processBtn').onclick = processSelected;
+$('logBtn').onclick = viewLog;
+$('closeLogBtn').onclick = () => $('logModal').classList.add('hidden');
+$('logModal').onclick = (e) => { if (e.target === $('logModal')) $('logModal').classList.add('hidden'); };
+$('headChk').onchange = () => { const v = $('headChk').checked; items.forEach(it => { it.checked = v; }); render(); };
+$('allBtn').onclick = () => { items.forEach(it => { it.checked = true; }); render(); };
+$('noneBtn').onclick = () => { items.forEach(it => { it.checked = false; }); render(); };
+$('invertBtn').onclick = () => { items.forEach(it => { it.checked = !it.checked; }); render(); };
+$('selFilenameBtn').onclick = () => selectByType('filename');
+$('selExifBtn').onclick = () => selectByType('exif');
+$('selCustomBtn').onclick = () => selectByType('custom');
+for (const [key, id] of Object.entries(SORT_KEYS)) {
+  $(id).onclick = () => {
+    if (sortKey === key) sortDir = -sortDir;
+    else { sortKey = key; sortDir = 1; }
+    render();
+  };
+}
+$('dirPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') scan(false); });
+loadStatus();
+
+
+
+
+</script>
+
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!--v20261225-->
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docker 管理面板</title>
+    <style>
+        :root {
+            --primary: #2196f3;
+            --success: #2ecc71;
+            --warning: #f39c12;
+            --danger: #e74c3c;
+            --dark: #333;
+            --grey: #999;
+            --header-bg: #f8f9fa; 
+            --bg: #f4f7f6;
+        }
+
+        body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; background: var(--bg); display: flex; justify-content: center; }
+
+        .card { 
+            background: white; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08); 
+            width: 100%;
+            max-width: 1200px;
+            overflow: hidden;
+        }
+
+        .header-area {
+            padding: 20px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #eee;
+        }
+
+        .refresh-status { font-size: 0.8rem; color: #888; }
+
+        table { width: 100%; border-collapse: collapse; }
+        
+        thead th { 
+            background: var(--header-bg); 
+            color: #666; 
+            padding: 15px; 
+            cursor: pointer; 
+            user-select: none; 
+            text-align: left;
+            font-size: 0.85rem;
+            border-bottom: 2px solid #eee;
+        }
+        
+        th.active-sort { color: var(--primary); font-weight: bold; background: #eef7ff; }
+
+        td { 
+            padding: 15px; 
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 0.9rem;
+            color: #444;
+        }
+
+        .col-name { min-width: 150px; font-weight: 600; color: var(--dark); }
+
+        tbody tr:hover { background-color: #fafafa; }
+        .selected-row { background-color: #e3f2fd !important; }
+
+        .status-tag {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.6rem;
+            font-weight: bold;
+            background: #eeeeee;   /* 兜底色：未单独定义样式的状态也能正常显示 */
+            color: var(--grey);
+        }
+        .status-running { background: #e8f5e9; color: var(--success); }
+        .status-exited { background: #eeeeee; color: var(--grey); }
+        .status-paused { background: #fff3e0; color: var(--warning); }
+        .status-restarting { background: #e3f2fd; color: var(--primary); }
+        .status-created { background: #f3e5f5; color: #8e24aa; }
+        .status-dead { background: #ffebee; color: var(--danger); }
+
+        button { 
+            padding: 5px 12px; 
+            cursor: pointer; 
+            border: none; 
+            border-radius: 4px; 
+            color: white; 
+            margin-right: 4px; 
+            font-size: 0.8rem;
+            min-width: 50px;
+        }
+        .btn-start { background: var(--success); }
+        .btn-stop { background: var(--warning); }
+        .btn-unpause { background: var(--success); }
+        .btn-restart { background: var(--primary); }
+        
+        .loading-text { color: var(--primary); font-weight: bold; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        /* 响应式：窄屏隐藏特定列 */
+        @media (max-width: 800px) {
+            .hide-on-mobile {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body onclick="clearFocus()">
+    <div class="card" onclick="event.stopPropagation()">
+        <div class="header-area">
+            <h2 style="margin:0; font-size: 1.3rem;">Docker 容器管理 v261225</h2>
+            <span id="refreshIndicator" class="refresh-status">准备就绪</span>
+        </div>
+        
+        <table id="dockerTable">
+            <thead>
+                <tr>
+                    <th id="th-name" onclick="sortTable('name')">容器名称</th>
+                    <th id="th-state" onclick="sortTable('state')">运行状态</th>
+                    <th id="th-uptime" class="hide-on-mobile" onclick="sortTable('uptime')">运行时间</th>
+                    <th id="th-cpu" onclick="sortTable('cpu')">CPU 占用</th>
+                    <th id="th-memory" onclick="sortTable('memory')">内存使用</th>
+                    <th style="width: 180px;min-width: 120px; cursor: default;">操作交互</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <script>
+        let containerData = [];
+        let currentSort = { key: 'memory', asc: false };
+        let refreshTimer = null;
+        let selectedId = null;
+        let isActionPending = false;
+        let pendingId = null;
+        let triggerScroll = false;
+
+        function startAutoRefresh() {
+            if (refreshTimer || isActionPending) return;
+            document.getElementById('refreshIndicator').innerText = "● 自动轮询中 (6s)";
+            refreshTimer = setInterval(loadContainers, 6000);
+        }
+
+        function stopAutoRefresh() {
+            if (refreshTimer) {
+                clearInterval(refreshTimer);
+                refreshTimer = null;
+                document.getElementById('refreshIndicator').innerText = "○ 暂停同步 (正在执行操作)";
+            }
+        }
+
+        async function loadContainers() {
+            try {
+                const res = await fetch('/api/containers');
+                if (!res.ok) {
+                    const body = await res.json().catch(() => ({}));
+                    throw new Error(body.error || `HTTP ${res.status}`);
+                }
+                const data = await res.json();
+                if (!Array.isArray(data)) throw new Error('返回数据格式错误');
+                containerData = data;
+                renderTable();
+            } catch (e) {
+                document.getElementById('refreshIndicator').innerText = "连接 API 失败: " + e.message;
+            }
+        }
+
+        function isTextSortKey(key) {
+            return key === 'name' || key === 'state' || key === 'uptime';
+        }
+
+        function sortTable(key) {
+            if (currentSort.key === key) {
+                currentSort.asc = !currentSort.asc;
+            } else {
+                currentSort.key = key;
+                currentSort.asc = (key === 'cpu' || key === 'memory') ? false : true;
+            }
+            renderTable();
+        }
+
+        function renderTable() {
+            const tbody = document.querySelector('#dockerTable tbody');
+            const sorted = [...containerData].sort((a, b) => {
+                // 文本列（name / state / uptime）按字符串比较，数值列（cpu / memory）按数值比较
+                if (isTextSortKey(currentSort.key)) {
+                    const s1 = String(a[currentSort.key] ?? '');
+                    const s2 = String(b[currentSort.key] ?? '');
+                    return currentSort.asc ? s1.localeCompare(s2) : s2.localeCompare(s1);
+                }
+                // 数值缺失 / NaN 一律按 0 处理，保证比较器满足严格弱序，避免排序跳动
+                const n1 = Number(a[currentSort.key]) || 0;
+                const n2 = Number(b[currentSort.key]) || 0;
+                return currentSort.asc ? n1 - n2 : n2 - n1;
+            });
+
+            document.querySelectorAll('th').forEach(th => th.classList.remove('active-sort'));
+            const activeHeader = document.getElementById(`th-${currentSort.key}`);
+            if (activeHeader) activeHeader.classList.add('active-sort');
+
+            tbody.innerHTML = sorted.map(c => `
+                <tr id="row-${c.id}" class="${selectedId === c.id ? 'selected-row' : ''}" onclick="selectRow(event, '${c.id}')">
+                    <td class="col-name">${c.name}</td>
+                    <td><span class="status-tag status-${c.state}">${c.state.toUpperCase()}</span></td>
+                    <td class="hide-on-mobile" style="color: #888;">${c.uptime}</td>
+                    <td style="${currentSort.key==='cpu'?'color:var(--primary);font-weight:bold':''}">${c.cpu}%</td>
+                    <td style="${currentSort.key==='memory'?'color:var(--primary);font-weight:bold':''}">${c.memoryStr}</td>
+                    <td id="ctrl-${c.id}" onclick="event.stopPropagation()">
+                        ${renderCtrlCell(c)}
+                    </td>
+                </tr>
+            `).join('');
+
+            if (triggerScroll && selectedId) {
+                const activeRow = document.getElementById(`row-${selectedId}`);
+                if (activeRow) {
+                    activeRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    triggerScroll = false;
+                }
+            }
+        }
+
+        function renderButtons(c) {
+            if (c.state === 'paused') {
+                return `<button class="btn-unpause" onclick="action('${c.id}', 'unpause')">恢复</button>`;
+            } else if (c.state === 'running') {
+                return `<button class="btn-stop" onclick="action('${c.id}', 'stop')">停止</button>`;
+            } else {
+                return `<button class="btn-start" onclick="action('${c.id}', 'start')">启动</button>`;
+            }
+        }
+
+        function renderCtrlCell(c) {
+            // 正在操作中的容器：保持“处理中...”状态，避免被在途的自动刷新覆盖成可用按钮
+            if (c.id === pendingId) return `<span class="loading-text">处理中...</span>`;
+            return `${renderButtons(c)}<button class="btn-restart" onclick="action('${c.id}', 'restart')">重启</button>`;
+        }
+
+        function selectRow(event, id) {
+            event.stopPropagation();
+            selectedId = id;
+            renderTable();
+        }
+
+        function clearFocus() {
+            selectedId = null;
+            renderTable();
+        }
+
+        async function action(id, type) {
+            if (isActionPending) return;
+            isActionPending = true;
+            stopAutoRefresh();
+            
+            selectedId = id;
+            pendingId = id;
+            triggerScroll = true;
+
+            const ctrlCell = document.getElementById(`ctrl-${id}`);
+            if (ctrlCell) ctrlCell.innerHTML = `<span class="loading-text">处理中...</span>`;
+
+            try {
+                const res = await fetch('/api/action', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ id, action: type })
+                });
+                if (!res.ok) {
+                    const body = await res.json().catch(() => ({}));
+                    throw new Error(body.error || `HTTP ${res.status}`);
+                }
+                await new Promise(r => setTimeout(r, 1200));
+            } catch (e) {
+                alert('操作失败：' + e.message);
+            } finally {
+                isActionPending = false;
+                pendingId = null;
+                await loadContainers();
+                startAutoRefresh();
+            }
+        }
+
+        loadContainers();
+        startAutoRefresh();
+    </script>
+</body>
+</html>

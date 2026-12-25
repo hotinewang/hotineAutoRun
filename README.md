@@ -15,9 +15,14 @@
 只要知道剪贴板名称就可以访问指定的剪贴板，因此勿放重要数据。
 目前该版本不支持屏蔽频繁提交或恶意遍历名称等功能
 
-## docker_controller Docker网页控制应用 v20260428
+## docker_controller Docker网页控制应用 v20261225
 一个简化版的docker镜像管理程序（基于nodejs），可以方便的查看全部docker镜像的内存和cpu占用，以及方便的控制启停或重启。 
 A simplified Docker image management program that allows you to easily view the memory and CPU usage of all Docker images, as well as start, stop and restart images with one-click operations.
+- CPU 与内存百分比均按 NAS 整机计算（0~100%）。
+- 环境变量：
+  - `NTFY_ENABLED`：是否通过 ntfy 向 ESP32 推送容器占用信息（MEM / CPU 各一页），默认开启；设为 `false` / `0` / `no` / `off` 时关闭推送。
+  - `NTFY_TOKEN`：ntfy 访问令牌，未设置时使用代码中的内置值。
+- 部署：`npm install` 后 `pm2 start docker_ctrl_server.js` 即可，面板默认监听 3876 端口。
 
 ## ttfound 基金持仓收益日报 v20260428
 基于天天基金网的nodejs脚本，可以每日跑批当前持仓基金的累计收益和年化收益。可直接在青龙面板使用，也可以单独运行。通过ntfy发送通知

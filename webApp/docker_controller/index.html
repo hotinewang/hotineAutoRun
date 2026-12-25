@@ -1,4 +1,4 @@
-<!--v20260428-->
+<!--v20261225-->
 <!DOCTYPE html>
 <html lang="zh">
 <head>
@@ -70,10 +70,15 @@
             border-radius: 4px;
             font-size: 0.6rem;
             font-weight: bold;
+            background: #eeeeee;   /* 兜底色：未单独定义样式的状态也能正常显示 */
+            color: var(--grey);
         }
         .status-running { background: #e8f5e9; color: var(--success); }
         .status-exited { background: #eeeeee; color: var(--grey); }
         .status-paused { background: #fff3e0; color: var(--warning); }
+        .status-restarting { background: #e3f2fd; color: var(--primary); }
+        .status-created { background: #f3e5f5; color: #8e24aa; }
+        .status-dead { background: #ffebee; color: var(--danger); }
 
         button { 
             padding: 5px 12px; 
@@ -104,7 +109,7 @@
 <body onclick="clearFocus()">
     <div class="card" onclick="event.stopPropagation()">
         <div class="header-area">
-            <h2 style="margin:0; font-size: 1.3rem;">Docker 容器管理 v261126</h2>
+            <h2 style="margin:0; font-size: 1.3rem;">Docker 容器管理 v261225</h2>
             <span id="refreshIndicator" class="refresh-status">准备就绪</span>
         </div>
         
@@ -129,6 +134,7 @@
         let refreshTimer = null;
         let selectedId = null;
         let isActionPending = false;
+        let pendingId = null;
         let triggerScroll = false;
 
         function startAutoRefresh() {
@@ -148,11 +154,21 @@
         async function loadContainers() {
             try {
                 const res = await fetch('/api/containers');
-                containerData = await res.json();
+                if (!res.ok) {
+                    const body = await res.json().catch(() => ({}));
+                    throw new Error(body.error || `HTTP ${res.status}`);
+                }
+                const data = await res.json();
+                if (!Array.isArray(data)) throw new Error('返回数据格式错误');
+                containerData = data;
                 renderTable();
-            } catch (e) { 
-                document.getElementById('refreshIndicator').innerText = "连接 API 失败";
+            } catch (e) {
+                document.getElementById('refreshIndicator').innerText = "连接 API 失败: " + e.message;
             }
+        }
+
+        function isTextSortKey(key) {
+            return key === 'name' || key === 'state' || key === 'uptime';
         }
 
         function sortTable(key) {
@@ -168,10 +184,16 @@
         function renderTable() {
             const tbody = document.querySelector('#dockerTable tbody');
             const sorted = [...containerData].sort((a, b) => {
-                let v1 = a[currentSort.key];
-                let v2 = b[currentSort.key];
-                if (typeof v1 === 'string') return currentSort.asc ? v1.localeCompare(v2) : v2.localeCompare(v1);
-                return currentSort.asc ? v1 - v2 : v2 - v1;
+                // 文本列（name / state / uptime）按字符串比较，数值列（cpu / memory）按数值比较
+                if (isTextSortKey(currentSort.key)) {
+                    const s1 = String(a[currentSort.key] ?? '');
+                    const s2 = String(b[currentSort.key] ?? '');
+                    return currentSort.asc ? s1.localeCompare(s2) : s2.localeCompare(s1);
+                }
+                // 数值缺失 / NaN 一律按 0 处理，保证比较器满足严格弱序，避免排序跳动
+                const n1 = Number(a[currentSort.key]) || 0;
+                const n2 = Number(b[currentSort.key]) || 0;
+                return currentSort.asc ? n1 - n2 : n2 - n1;
             });
 
             document.querySelectorAll('th').forEach(th => th.classList.remove('active-sort'));
@@ -186,8 +208,7 @@
                     <td style="${currentSort.key==='cpu'?'color:var(--primary);font-weight:bold':''}">${c.cpu}%</td>
                     <td style="${currentSort.key==='memory'?'color:var(--primary);font-weight:bold':''}">${c.memoryStr}</td>
                     <td id="ctrl-${c.id}" onclick="event.stopPropagation()">
-                        ${renderButtons(c)}
-                        <button class="btn-restart" onclick="action('${c.id}', 'restart')">重启</button>
+                        ${renderCtrlCell(c)}
                     </td>
                 </tr>
             `).join('');
@@ -211,6 +232,12 @@
             }
         }
 
+        function renderCtrlCell(c) {
+            // 正在操作中的容器：保持“处理中...”状态，避免被在途的自动刷新覆盖成可用按钮
+            if (c.id === pendingId) return `<span class="loading-text">处理中...</span>`;
+            return `${renderButtons(c)}<button class="btn-restart" onclick="action('${c.id}', 'restart')">重启</button>`;
+        }
+
         function selectRow(event, id) {
             event.stopPropagation();
             selectedId = id;
@@ -223,26 +250,33 @@
         }
 
         async function action(id, type) {
+            if (isActionPending) return;
             isActionPending = true;
             stopAutoRefresh();
             
             selectedId = id;
+            pendingId = id;
             triggerScroll = true;
 
             const ctrlCell = document.getElementById(`ctrl-${id}`);
-            ctrlCell.innerHTML = `<span class="loading-text">处理中...</span>`;
+            if (ctrlCell) ctrlCell.innerHTML = `<span class="loading-text">处理中...</span>`;
 
             try {
-                await fetch('/api/action', {
+                const res = await fetch('/api/action', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ id, action: type })
                 });
+                if (!res.ok) {
+                    const body = await res.json().catch(() => ({}));
+                    throw new Error(body.error || `HTTP ${res.status}`);
+                }
                 await new Promise(r => setTimeout(r, 1200));
             } catch (e) {
-                alert('操作失败');
+                alert('操作失败：' + e.message);
             } finally {
                 isActionPending = false;
+                pendingId = null;
                 await loadContainers();
                 startAutoRefresh();
             }
